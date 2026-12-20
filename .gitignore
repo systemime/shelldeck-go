@@ -1,0 +1,20 @@
+# 构建产物
+shelldeck.exe
+sd.exe
+shelldeck
+sd
+*.exe
+*.test
+*.out
+dist/
+
+# 本地运行数据
+.devhome/
+.shelldeck/
+*.log
+
+# 编辑器 / 系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

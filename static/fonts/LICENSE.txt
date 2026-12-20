@@ -1,0 +1,4 @@
+Bundled monospace fonts (latin subsets, woff2):
+- JetBrains Mono — SIL Open Font License 1.1 (https://github.com/JetBrains/JetBrainsMono)
+- Fira Code — SIL Open Font License 1.1 (https://github.com/tonsky/FiraCode)
+- Source Code Pro — SIL Open Font License 1.1 (https://github.com/adobe-fonts/source-code-pro)
