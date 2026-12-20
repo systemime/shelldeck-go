@@ -266,10 +266,7 @@ func TestIntegrationsAndLifecycleReports(t *testing.T) {
 	projectDir := t.TempDir()
 	_, out = cl.do("POST", "/api/projects", map[string]any{"path": projectDir})
 	pid := out["id"].(string)
-	shellKind := "bash"
-	if runtimeIsWindows() {
-		shellKind = "cmd"
-	}
+	shellKind := testShellKind(t)
 	code, out = cl.do("POST", "/api/sessions", map[string]any{"project_id": pid, "shell": shellKind})
 	if code != 200 {
 		t.Fatalf("session: %d %v", code, out)

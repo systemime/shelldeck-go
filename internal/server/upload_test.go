@@ -72,3 +72,15 @@ func TestUploadEndpoint(t *testing.T) {
 		t.Fatal("空文件字段应被拒绝")
 	}
 }
+
+func TestUploadDirDefault(t *testing.T) {
+	t.Setenv("SHELLDECK_UPLOAD_DIR", "")
+	got := uploadDir()
+	if runtimeIsWindows() {
+		if !strings.Contains(strings.ToLower(got), "shelldeck-uploads") {
+			t.Fatalf("Windows 上传目录异常: %q", got)
+		}
+	} else if got != "/tmp/shelldeck-uploads" {
+		t.Fatalf("Linux 上传目录应为 /tmp/shelldeck-uploads，得到 %q", got)
+	}
+}

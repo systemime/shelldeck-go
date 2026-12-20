@@ -10,17 +10,23 @@ import (
 	"strings"
 )
 
-// Dir 返回配置目录（SHELLDECK_HOME 可覆盖，默认 ~/.config/shelldeck）。
+// Dir 返回配置目录：SHELLDECK_HOME 优先，其次 $XDG_CONFIG_HOME/shelldeck，
+// 默认 ~/.config/shelldeck。
 func Dir() string {
 	if v := os.Getenv("SHELLDECK_HOME"); v != "" {
 		_ = os.MkdirAll(v, 0o700)
 		return v
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		home = "."
+	var p string
+	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
+		p = filepath.Join(xdg, "shelldeck")
+	} else {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			home = "."
+		}
+		p = filepath.Join(home, ".config", "shelldeck")
 	}
-	p := filepath.Join(home, ".config", "shelldeck")
 	_ = os.MkdirAll(p, 0o700)
 	return p
 }

@@ -80,6 +80,9 @@ func configDirForHook() string {
 	if v := os.Getenv("SHELLDECK_HOME"); v != "" {
 		return v
 	}
+	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
+		return filepath.Join(xdg, "shelldeck")
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "."

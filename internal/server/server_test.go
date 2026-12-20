@@ -10,12 +10,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"shelldeck/internal/shells"
 )
 
 type apiClient struct {
@@ -121,6 +122,15 @@ func TestServerCoreFlow(t *testing.T) {
 	}
 }
 
+// testShellKind 返回当前系统可用的真实 Shell 类型，避免测试硬编码平台差异。
+func testShellKind(t *testing.T) string {
+	t.Helper()
+	if av := shells.Available(); len(av) > 0 {
+		return av[0]
+	}
+	return shells.DefaultKind()
+}
+
 // TestTerminalWebSocketRoundTrip 验证真实 PTY 的 WebSocket 往返（输入命令并读回输出）。
 func TestTerminalWebSocketRoundTrip(t *testing.T) {
 	cfgDir := t.TempDir()
@@ -144,10 +154,7 @@ func TestTerminalWebSocketRoundTrip(t *testing.T) {
 		t.Fatalf("project: %d %v", code, out)
 	}
 	pid := out["id"].(string)
-	shellKind := "bash"
-	if runtime.GOOS == "windows" {
-		shellKind = "cmd"
-	}
+	shellKind := testShellKind(t)
 	code, out = cl.do("POST", "/api/sessions", map[string]any{"project_id": pid, "shell": shellKind})
 	if code != 200 {
 		t.Fatalf("session: %d %v", code, out)

@@ -163,7 +163,7 @@ shelldeck hook <agent> [事件]    Agent 钩子入口（由 Agent 自动调用�
 
 | 变量 | 说明 |
 | --- | --- |
-| `SHELLDECK_HOME` | 配置与数据目录，默认 `~/.config/shelldeck` |
+| `SHELLDECK_HOME` | 配置与数据目录；未设置时使用 `$XDG_CONFIG_HOME/shelldeck`，默认 `~/.config/shelldeck` |
 | `SHELLDECK_PORT` | 默认端口，供 CLI 与钩子访问本机服务 |
 | `SHELLDECK_AGENT_REPORT_TOKEN` | 由终端注入，供 Agent 钩子上报生命周期 |
 | `SHELLDECK_UPLOAD_DIR` | 粘贴/拖入文件的临时存放目录（默认 `/tmp/shelldeck-uploads` 或系统临时目录） |
