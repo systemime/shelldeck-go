@@ -58,7 +58,7 @@ func TestProjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.ID == "" || len(p.ID) != 8 || p.Path != filepath.Clean(dir) {
+	if p.ID == "" || len(p.ID) != 8 || p.Path != resolvePath(dir) {
 		t.Fatalf("unexpected project: %+v", p)
 	}
 	if p.Color == nil || *p.Color != 0 {

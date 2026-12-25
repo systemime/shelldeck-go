@@ -2,7 +2,7 @@
 
 按项目组织的多终端工具 —— [shelldeck](../shelldeck) 的 Go 语言重写版。
 
-单二进制、纯 Go 嵌入式 SQLite（无需 CGO）、真实 Shell（Windows ConPTY / Linux PTY）、全中文 Web 界面，内置 WebGL 硬件加速终端、Agent 生命周期钩子、FTS5 上下文检索、端到端加密通道与自动 TLS。
+单二进制、纯 Go 嵌入式 SQLite（无需 CGO）、真实 Shell（Windows ConPTY / Linux、macOS PTY）、全中文 Web 界面，内置 WebGL 硬件加速终端、Agent 生命周期钩子、FTS5 上下文检索、端到端加密通道与自动 TLS。
 
 ---
 
@@ -27,7 +27,7 @@
 
 ### 终端与布局
 
-- **真实 Shell**：Windows 支持 PowerShell 7、Windows PowerShell、命令提示符、Git Bash、WSL（任意发行版）；Linux 读取 `/etc/shells`。
+- **真实 Shell**：Windows 支持 PowerShell 7、Windows PowerShell、命令提示符、Git Bash、WSL（任意发行版）；Linux / macOS 读取 `/etc/shells`。
 - **持久运行**：关闭浏览器标签后终端继续运行；重启服务后恢复上次输出与工作目录。
 - **Shell 集成**：通过 OSC 133/633 报告提示符、退出码与当前目录，窗格标题显示最近命令。
 - **布局**：平铺分割与自由浮动窗口，最大化、拖拽交换。
@@ -95,11 +95,13 @@
 
 需要 Go 1.26+（本项目使用 Go 1.27.5 验证）。
 
+Linux / macOS：
+
 ```bash
 export GOROOT="$HOME/.g/go"
 export PATH="$HOME/.g/bin:$GOROOT/bin:$PATH"
 export GOPROXY=https://goproxy.cn,direct
-go build -o shelldeck.exe .
+go build -o shelldeck .
 ```
 
 Windows PowerShell：
@@ -116,9 +118,13 @@ go build -o shelldeck.exe .
 启动：
 
 ```bash
-.\shelldeck.exe                 # 后台启动并打开浏览器
+.\shelldeck.exe                 # Windows：后台启动并打开浏览器
 .\shelldeck.exe serve           # 前台运行（默认 http://127.0.0.1:5455）
 .\shelldeck.exe .\my-project    # 添加项目并打开终端
+
+./shelldeck                     # Linux / macOS
+./shelldeck serve
+./shelldeck ./my-project
 ```
 
 首次访问创建 8 位以上密码；从其他机器首次访问需要终端打印的设置码。
