@@ -31,7 +31,7 @@ func init() {
 		"claude": {
 			{"SessionStart", Idle}, {"UserPromptSubmit", Working}, {"PreToolUse", Working},
 			{"PostToolUse", Working}, {"PostToolUseFailure", Working}, {"PermissionRequest", Blocked},
-			{"SubagentStart", Working}, {"PreCompact", Working}, {"Stop", Done},
+			{"SubagentStart", Working}, {"SubagentStop", Working}, {"PreCompact", Working}, {"Stop", Done},
 			{"SessionEnd", ""}, {"Notification", ""}, // 名称已核对 Claude Code 2.1.289 cli.js
 		},
 		"gemini": {
@@ -341,6 +341,135 @@ func truncate(s string, max int) string {
 	return string(r[:max])
 }
 
+func toolInput(event map[string]any) map[string]any {
+	raw := event["tool_input"]
+	if s, ok := raw.(string); ok {
+		var decoded any
+		if err := json.Unmarshal([]byte(s), &decoded); err == nil {
+			raw = decoded
+		}
+	}
+	if m, ok := raw.(map[string]any); ok {
+		return m
+	}
+	return nil
+}
+
+func todoList(v any) []map[string]any {
+	list, ok := v.([]any)
+	if !ok {
+		if typed, isTyped := v.([]map[string]any); isTyped {
+			list = make([]any, len(typed))
+			for i, m := range typed {
+				list[i] = m
+			}
+		} else {
+			return nil
+		}
+	}
+	out := make([]map[string]any, 0, len(list))
+	for _, item := range list {
+		if len(out) >= 50 {
+			break
+		}
+		m, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		row := map[string]any{}
+		for _, k := range []string{"content", "activeForm", "status"} {
+			if s, isStr := m[k].(string); isStr && s != "" {
+				row[k] = truncate(s, 300)
+			}
+		}
+		if len(row) > 0 {
+			out = append(out, row)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+var taskEventStringKeys = []string{
+	"hook_event_name", "cwd", "tool_name", "tool_use_id", "notification_type",
+	"message", "agent_id", "agent_type", "subagent_type", "stop_hook_active", "transcript_path",
+}
+
+// TaskEvent 返回发往 /api/agent-reports 的任务事件载荷，只保留非空字段；空事件返回 nil。
+func TaskEvent(event map[string]any) map[string]any {
+	if len(event) == 0 {
+		return nil
+	}
+	out := map[string]any{}
+	for _, k := range taskEventStringKeys {
+		switch v := event[k].(type) {
+		case string:
+			if v != "" {
+				out[k] = v
+			}
+		case bool:
+			if k == "stop_hook_active" {
+				out[k] = fmt.Sprint(v)
+			}
+		}
+	}
+	if s, ok := event["prompt"].(string); ok && s != "" {
+		out["prompt"] = truncate(s, 4000)
+	}
+	if s, ok := event["error"].(string); ok && s != "" {
+		out["error"] = truncate(s, 500)
+	} else if event["error"] != nil {
+		if s := fmt.Sprint(event["error"]); s != "" {
+			out["error"] = truncate(s, 500)
+		}
+	}
+	args := toolInput(event)
+	if args != nil {
+		var cmd any
+		if truthy(args["command"]) {
+			cmd = args["command"]
+		} else if truthy(args["cmd"]) {
+			cmd = args["cmd"]
+		}
+		switch c := cmd.(type) {
+		case string:
+			if strings.TrimSpace(c) != "" {
+				out["command"] = truncate(strings.TrimSpace(c), 500)
+			}
+		case []any:
+			parts := make([]string, len(c))
+			for i, p := range c {
+				parts[i] = fmt.Sprint(p)
+			}
+			if s := strings.TrimSpace(strings.Join(parts, " ")); s != "" {
+				out["command"] = truncate(s, 500)
+			}
+		case []string:
+			if s := strings.TrimSpace(strings.Join(c, " ")); s != "" {
+				out["command"] = truncate(s, 500)
+			}
+		}
+		for _, k := range []string{"file_path", "path", "notebook_path"} {
+			if s, ok := args[k].(string); ok && s != "" {
+				out["file_path"] = truncate(s, 500)
+				break
+			}
+		}
+		if s, ok := args["description"].(string); ok && s != "" {
+			out["description"] = truncate(s, 300)
+		}
+		if todos := todoList(args["todos"]); todos != nil {
+			out["todos"] = todos
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 // Report 由单个事件构建发往 /api/agent-reports 的 body；忽略的事件返回 nil。
 func report(agent string, event map[string]any, forced string) map[string]any {
 	state, reason := stateFor(agent, event, forced)
@@ -384,6 +513,9 @@ func report(agent string, event map[string]any, forced string) map[string]any {
 	}
 	if act := Activity(event); act != nil {
 		body["activity"] = act
+	}
+	if te := TaskEvent(event); te != nil {
+		body["task_event"] = te
 	}
 	return body
 }

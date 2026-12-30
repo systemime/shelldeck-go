@@ -5,6 +5,7 @@ import { renderDevices } from "./devices.js";
 import { renderPlugins } from "./plugins.js";
 import { renderRemotes } from "./remotes.js";
 import { renderAgents } from "./agents.js";
+import { refreshTaskboard, renderTaskboard } from "./taskboard.js";
 import { renderScratch } from "./scratch.js";
 import { renderContext } from "./context.js";
 import { $, $$, api, authError, confirmDialog, dialog, esc, fmtTime, fromLocalInput, hydrateIcons, icon, menu, toLocalInput, toast, toastError, withEyes } from "./ui.js";
@@ -14,11 +15,12 @@ let current = null; // visible page view
 let pollTimer = null;
 
 export function init() {}
+export { refreshTaskboard };
 
 export function show(view, el) {
   current = view;
   clearInterval(pollTimer);
-  const render = { bookmarks: renderBookmarks, scheduler: renderScheduler, tasks: renderTasks, monitor: renderMonitor, history: renderHistory, devices: renderDevices, remotes: renderRemotes, agents: renderAgents, scratch: renderScratch, context: renderContext, plugins: renderPlugins }[view];
+  const render = { bookmarks: renderBookmarks, scheduler: renderScheduler, tasks: renderTasks, monitor: renderMonitor, history: renderHistory, devices: renderDevices, remotes: renderRemotes, agents: renderAgents, taskboard: renderTaskboard, scratch: renderScratch, context: renderContext, plugins: renderPlugins }[view];
   render(el);
   if (!["bookmarks", "monitor", "history", "scratch", "context", "plugins"].includes(view)) { // monitor refreshes from its own 2s poller
     pollTimer = setInterval(() => {
@@ -625,7 +627,7 @@ export async function settingsDialog() {
           ${field("终端配色", opts("terminal_theme", TERMINAL_THEMES.map((t) => [t, t === "default" ? "默认（跟随主题）" : t.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())]), s.terminal_theme || "default"), "深色预设应用于深色主题，浅色预设应用于浅色主题。")}
         </div>
         <div class="field-row">
-          ${field("终端字体", `<input name="font_family" list="font-list" placeholder="默认：JetBrains Mono" value="${esc(s.font_family || "")}" /><datalist id="font-list">${["JetBrains Mono", "Fira Code", "Source Code Pro", "Cascadia Code", "Cascadia Mono", "CaskaydiaCove Nerd Font", "Consolas", "Menlo", "Hack", "Ubuntu Mono", "DejaVu Sans Mono"].map((f) => `<option value="${f}"></option>`).join("")}</datalist>`, "内置 JetBrains Mono / Fira Code / Source Code Pro（无需安装），留空即用默认；也可填写本机其他等宽字体。")}
+          ${field("终端字体", `<input name="font_family" list="font-list" placeholder="默认：JetBrains Mono" value="${esc(s.font_family || "")}" /><datalist id="font-list">${["JetBrains Mono", "JetBrainsMono Nerd Font", "JetBrainsMono Nerd Font Mono", "MesloLGS NF", "Fira Code", "Source Code Pro", "Cascadia Code", "Cascadia Mono", "CaskaydiaCove Nerd Font", "Symbols Nerd Font", "Consolas", "Menlo", "Hack", "Ubuntu Mono", "DejaVu Sans Mono"].map((f) => `<option value="${f}"></option>`).join("")}</datalist>`, "内置 JetBrains Mono / Fira Code / Source Code Pro（无需安装），留空即用默认；也可填写本机其他等宽字体。")}
           ${field("字号", `<input type="number" name="font_size" min="8" max="32" value="${esc(s.font_size)}" />`)}
         </div>
         <div class="field-row">

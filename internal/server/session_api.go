@@ -431,6 +431,7 @@ func (s *Server) handleAddScratch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.scratchBroadcast(r, note.ID)
+	s.syncNoteTodos(note.ID, body)
 	ok(w, note)
 }
 
@@ -445,7 +446,8 @@ func (s *Server) handleSaveScratch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.scratchBroadcast(r, id)
-	ok(w, map[string]any{"status": "ok"})
+	created := s.syncNoteTodos(id, body)
+	ok(w, map[string]any{"status": "ok", "tasks_created": created})
 }
 
 func (s *Server) handleDeleteScratch(w http.ResponseWriter, r *http.Request) {

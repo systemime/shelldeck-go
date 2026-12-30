@@ -49,6 +49,56 @@ type Task struct {
 	UpdatedAt            string  `json:"updated_at"`
 }
 
+type AgentTask struct {
+	ID               string  `json:"id"`
+	ProjectID        *string `json:"project_id"`
+	SessionID        string  `json:"session_id"`
+	Agent            string  `json:"agent"`
+	AgentSessionID   *string `json:"agent_session_id"`
+	Title            string  `json:"title"`
+	Goal             string  `json:"goal"`
+	Status           string  `json:"status"`
+	Note             string  `json:"note"`
+	CurrentActivity  string  `json:"current_activity"`
+	Cwd              *string `json:"cwd"`
+	CreatedAt        string  `json:"created_at"`
+	UpdatedAt        string  `json:"updated_at"`
+	StartedAt        *string `json:"started_at"`
+	FinishedAt       *string `json:"finished_at"`
+	NodeCount        int     `json:"node_count"`
+	LastNodeAt       *string `json:"last_node_at"`
+	ParentTaskID     *string `json:"parent_task_id"`
+	Origin           string  `json:"origin"` // hook | note | manual | fork | rollback | subtask | plan；空视为 hook
+	NoteID           *string `json:"note_id"`
+	NoteKey          *string `json:"note_key"`
+	ForkedFromTaskID *string `json:"forked_from_task_id"`
+	ForkedFromNodeID *string `json:"forked_from_node_id"`
+	ForkKind         string  `json:"fork_kind"`
+}
+
+type NoteTodoLink struct {
+	ID        string `json:"id"`
+	NoteID    string `json:"note_id"`
+	ItemKey   string `json:"item_key"`
+	Text      string `json:"text"`
+	TaskID    string `json:"task_id"`
+	CreatedAt string `json:"created_at"`
+}
+
+type TaskTimelineNode struct {
+	ID             string  `json:"id"`
+	TaskID         string  `json:"task_id"`
+	Kind           string  `json:"kind"`
+	Title          string  `json:"title"`
+	Detail         string  `json:"detail"`
+	Status         string  `json:"status"`
+	ExternalID     *string `json:"external_id,omitempty"`
+	SubagentID     *string `json:"subagent_id,omitempty"`
+	AgentSessionID *string `json:"agent_session_id,omitempty"`
+	CreatedAt      string  `json:"created_at"`
+	UpdatedAt      string  `json:"updated_at"`
+}
+
 type ScheduledJob struct {
 	ID             string  `json:"id"`
 	Name           string  `json:"name"`

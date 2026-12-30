@@ -36,7 +36,7 @@ import (
 //go:embed static
 var staticEmbed embed.FS
 
-//go:embed integration
+//go:embed all:integration
 var integrationEmbed embed.FS
 
 const defaultPort = 5455
@@ -272,6 +272,8 @@ func runServe(cfgDir string, opts serveOptions, background bool) int {
 		return 1
 	}
 	defer srv.Close()
+	srv.AutoInstallClaudeHooks()
+	srv.EnableAutomation()
 
 	// 认证初始化：迁移旧密码、轮换 CLI token、生成初始设置码
 	code := srv.Auth.InitAuth()

@@ -1,4 +1,4 @@
-// Package stats 采集系统与各终端的资源占用（gopsutil；GPU 通过 nvidia-smi 长期子进程采集）。
+// Package stats 采集系统与各终端的资源占用（gopsutil；GPU 支持 NVIDIA/AMD/核显，见 gpu.go）。
 package stats
 
 import (
@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,6 +31,13 @@ type Collector struct {
 	gpuData    map[string]any
 	gpuProc    *exec.Cmd
 	gpuRunning bool
+
+	gpuPollAt   time.Time
+	gpuPollSet  bool
+	gpuPollData map[string]any
+
+	spOnce sync.Once
+	spGPUs []macDisplayGPU
 }
 
 // NewCollector 创建采集器。
@@ -118,6 +126,77 @@ func descendantsFrom(root int, children map[int][]int) []int {
 	return out
 }
 
+// agentProcs 把可执行文件名映射到智能体标识与展示名（与 server 的 Agent 目录一致）。
+var agentProcs = map[string]struct{ key, label string }{
+	"claude":       {"claude", "Claude Code"},
+	"claude-code":  {"claude", "Claude Code"},
+	"codex":        {"codex", "Codex"},
+	"devin":        {"devin", "Devin"},
+	"gemini":       {"gemini", "Gemini CLI"},
+	"copilot":      {"copilot", "Copilot"},
+	"cursor-agent": {"cursor", "Cursor Agent"},
+	"opencode":     {"opencode", "OpenCode"},
+	"pi":           {"pi", "Pi"},
+	"omp":          {"omp", "OMP"},
+	"aider":        {"aider", "Aider"},
+	"amp":          {"amp", "Amp"},
+	"qwen":         {"qwen", "Qwen Code"},
+	"goose":        {"goose", "Goose"},
+	"droid":        {"droid", "Droid"},
+	"crush":        {"crush", "Crush"},
+	"kiro-cli":     {"kiro", "Kiro"},
+}
+
+// interpreterNames 是可能通过脚本路径启动智能体的解释器；只有它们才检查 argv[1]。
+var interpreterNames = map[string]bool{
+	"node": true, "nodejs": true, "npx": true, "bun": true, "deno": true,
+	"python": true, "python3": true, "python2": true,
+}
+
+func procBase(s string) string {
+	name := strings.ToLower(filepath.Base(strings.TrimSpace(s)))
+	return strings.TrimSuffix(name, ".exe")
+}
+
+// detectAgent 从进程名与命令行识别正在运行的智能体；未识别返回 nil。
+func detectAgent(name string, argv []string) map[string]any {
+	candidates := []string{procBase(name)}
+	if len(argv) > 0 {
+		argv0 := procBase(argv[0])
+		candidates = append(candidates, argv0)
+		if interpreterNames[argv0] && len(argv) > 1 {
+			candidates = append(candidates, procBase(argv[1]))
+		}
+	}
+	for _, cand := range candidates {
+		m, ok := agentProcs[cand]
+		if !ok {
+			continue
+		}
+		out := map[string]any{"key": m.key, "label": m.label}
+		if model := modelFromArgs(argv); model != "" {
+			out["model"] = model
+		}
+		return out
+	}
+	return nil
+}
+
+// modelFromArgs 读取命令行里的 --model / -m 参数值。
+func modelFromArgs(argv []string) string {
+	for i := 1; i < len(argv); i++ {
+		a := argv[i]
+		if a == "--model" || a == "-m" {
+			if i+1 < len(argv) && !strings.HasPrefix(argv[i+1], "-") {
+				return argv[i+1]
+			}
+		} else if v, ok := strings.CutPrefix(a, "--model="); ok && v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 // treeResult 是单终端的进程树采集结果。
 type treeResult struct {
 	data map[string]any
@@ -137,6 +216,7 @@ func (c *Collector) treeLocked(shellPID int, ppids map[int]int32, children map[i
 	topName := ""
 	topCPU := 0.0
 	hasTop := false
+	var agent map[string]any
 	for _, pid := range pids {
 		p, err := c.getProcLocked(pid)
 		if err != nil {
@@ -162,6 +242,10 @@ func (c *Collector) treeLocked(shellPID int, ppids map[int]int32, children map[i
 		if pid != shellPID && (!hasTop || c >= topCPU) {
 			topName, topCPU, hasTop = name, c, true
 		}
+		if pid != shellPID && agent == nil {
+			argv, _ := p.CmdlineSlice()
+			agent = detectAgent(name, argv)
+		}
 	}
 	var top any
 	if hasTop {
@@ -172,7 +256,7 @@ func (c *Collector) treeLocked(shellPID int, ppids map[int]int32, children map[i
 		"mem":   memSum,
 		"procs": count,
 		"top":   top,
-		"agent": nil,
+		"agent": agent,
 	}
 	return &treeResult{data: data, pids: pids}
 }
@@ -408,12 +492,16 @@ func processRunning(p *process.Process) bool {
 	return running
 }
 
-// gpu 返回第一块 NVIDIA GPU 的实时指标；无 nvidia-smi 时返回 nil。
-// 使用常驻 `nvidia-smi -lms 2000` 而非每次轮询都启动新进程（每次启动约 400ms CPU）。
+// gpu 返回主显卡指标：有 nvidia-smi 时用 NVIDIA 长期子进程，否则按平台探测 AMD/核显。
 func (c *Collector) gpu() map[string]any {
 	if c.smiPath == "" {
-		return nil
+		return c.gpuPoll()
 	}
+	return c.gpuNVIDIA()
+}
+
+// gpuNVIDIA 使用常驻 `nvidia-smi -lms 2000` 采集 NVIDIA 指标（每次启动约 400ms CPU）。
+func (c *Collector) gpuNVIDIA() map[string]any {
 	c.gpuMu.Lock()
 	defer c.gpuMu.Unlock()
 	c.gpuAt = time.Now()
@@ -465,6 +553,8 @@ func (c *Collector) watchGPU(cmd *exec.Cmd, stdout io.ReadCloser) {
 			"util":      util,
 			"mem_used":  used << 20,
 			"mem_total": total << 20,
+			"vendor":    "nvidia",
+			"shared":    false,
 		}
 		c.gpuMu.Lock()
 		c.gpuData = data

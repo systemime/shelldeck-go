@@ -441,9 +441,23 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 		case "resize":
 			rows := clampInt(msg["rows"], 2, 500, 24)
 			cols := clampInt(msg["cols"], 2, 1000, 120)
+			existed := false
+			if cur := s.Manager.Get(sid); cur != nil && cur.Alive() {
+				existed = true
+			}
 			if err := s.attachSession(*sess, cols, rows); err != nil {
 				log.Printf("会话 %s 启动 Shell 失败: %v", sid, err)
 				_ = wc.writeJSON(map[string]any{"type": "error", "message": "启动 Shell 失败"})
+			} else if !existed {
+				// 首次连接会在这里才创建 PTY，补发上次保存的屏幕与当前回滚输出
+				if sc := s.Manager.Scroll(sid); sc != nil {
+					if sc.Restored() != "" {
+						_ = wc.writeJSON(map[string]any{"type": "restored", "data": plainText(sc.Restored()), "when": ""})
+					}
+					if sc.Text() != "" {
+						_ = wc.writeJSON(map[string]any{"type": "output", "data": sc.Text(), "replay": true})
+					}
+				}
 			}
 		case "input":
 			if hash != "" {

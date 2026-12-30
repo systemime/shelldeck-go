@@ -126,6 +126,58 @@ CREATE TABLE IF NOT EXISTS tasks (
 	updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_column ON tasks(board_column);
+CREATE TABLE IF NOT EXISTS agent_tasks (
+	id TEXT PRIMARY KEY,
+	project_id TEXT,
+	session_id TEXT NOT NULL,
+	agent TEXT NOT NULL DEFAULT '',
+	agent_session_id TEXT,
+	title TEXT NOT NULL,
+	goal TEXT NOT NULL DEFAULT '',
+	status TEXT NOT NULL DEFAULT 'working',
+	note TEXT NOT NULL DEFAULT '',
+	current_activity TEXT NOT NULL DEFAULT '',
+	cwd TEXT,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL,
+	started_at TEXT,
+	finished_at TEXT,
+	parent_task_id TEXT,
+	origin TEXT NOT NULL DEFAULT 'hook',
+	note_id TEXT,
+	note_key TEXT,
+	forked_from_task_id TEXT,
+	forked_from_node_id TEXT,
+	fork_kind TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_agent_tasks_session ON agent_tasks(session_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_agent_tasks_status ON agent_tasks(status, updated_at DESC);
+CREATE TABLE IF NOT EXISTS note_todo_links (
+	id TEXT PRIMARY KEY,
+	note_id TEXT NOT NULL,
+	item_key TEXT NOT NULL,
+	text TEXT NOT NULL DEFAULT '',
+	task_id TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	UNIQUE(note_id, item_key)
+);
+CREATE INDEX IF NOT EXISTS idx_note_todo_links_note ON note_todo_links(note_id);
+CREATE INDEX IF NOT EXISTS idx_note_todo_links_task ON note_todo_links(task_id);
+CREATE TABLE IF NOT EXISTS task_timeline (
+	id TEXT PRIMARY KEY,
+	task_id TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	title TEXT NOT NULL,
+	detail TEXT NOT NULL DEFAULT '',
+	status TEXT NOT NULL DEFAULT 'info',
+	external_id TEXT,
+	subagent_id TEXT,
+	agent_session_id TEXT,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL,
+	FOREIGN KEY (task_id) REFERENCES agent_tasks(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_task_timeline_task ON task_timeline(task_id, created_at ASC);
 CREATE TABLE IF NOT EXISTS scheduled_jobs (
 	id TEXT PRIMARY KEY,
 	name TEXT NOT NULL,
@@ -307,6 +359,12 @@ func (s *Store) migrate() error {
 	}
 	if err := addCols("projects", map[string]string{
 		"color": "INTEGER", "remote_id": "TEXT", "remote_path": "TEXT", "workspace": "TEXT",
+	}); err != nil {
+		return err
+	}
+	if err := addCols("agent_tasks", map[string]string{
+		"parent_task_id": "TEXT", "origin": "TEXT DEFAULT 'hook'", "note_id": "TEXT", "note_key": "TEXT",
+		"forked_from_task_id": "TEXT", "forked_from_node_id": "TEXT", "fork_kind": "TEXT DEFAULT ''",
 	}); err != nil {
 		return err
 	}

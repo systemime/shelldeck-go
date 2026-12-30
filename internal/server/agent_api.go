@@ -186,6 +186,9 @@ func (s *Server) handleAgentReport(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.agentKinds[sid] = agent
 	s.mu.Unlock()
+	if te, isMap := payload["task_event"].(map[string]any); isMap {
+		s.ingestTaskEvent(sid, agent, te, report)
+	}
 	if report != nil {
 		if report.Activity != nil {
 			s.captureActivity(sid, agent, report.Activity, report.AgentSessionID)

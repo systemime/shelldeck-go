@@ -72,6 +72,11 @@ export function fmtBytes(b) {
   return b >= 2 ** 30 ? `${(b / 2 ** 30).toFixed(1)} GB` : `${Math.round(b / 2 ** 20)} MB`;
 }
 
+function gpuMemText(g) {
+  if (!g?.mem_total) return "";
+  return `${g.shared ? "共享显存" : "显存"} ${fmtBytes(g.mem_used)} / ${fmtBytes(g.mem_total)}`;
+}
+
 const level = (pct) => (pct >= 85 ? "high" : pct >= 60 ? "mid" : "");
 
 function meter(label, pct, text, title) {
@@ -88,7 +93,7 @@ function renderMeters() {
   el.innerHTML =
     meter("处理器", s.cpu, `${Math.round(s.cpu)}%`, `处理器 ${s.cpu.toFixed(1)}%`) +
     meter("内存", memPct, `${(s.mem_used / 2 ** 30).toFixed(1)}/${Math.round(s.mem_total / 2 ** 30)}G`, `内存 ${fmtBytes(s.mem_used)} / ${fmtBytes(s.mem_total)}（${Math.round(memPct)}%）`) +
-    (s.gpu ? meter("显卡", s.gpu.util, `${Math.round(s.gpu.util)}%`, `${s.gpu.name}：占用 ${s.gpu.util}% · 显存 ${fmtBytes(s.gpu.mem_used)} / ${fmtBytes(s.gpu.mem_total)}`) : "") +
+    (s.gpu ? meter("显卡", s.gpu.util, `${Math.round(s.gpu.util)}%`, [s.gpu.name, `占用 ${s.gpu.util}%`, gpuMemText(s.gpu)].filter(Boolean).join(" · ")) : "") +
     ctxMeter();
 }
 
@@ -144,8 +149,8 @@ export function renderMonitor(el) {
     card("处理器", `${s.cpu.toFixed(0)}%`, `${navigator.hardwareConcurrency || "?"} 个逻辑核心`, "cpu", s.cpu),
     card("内存", `${fmtBytes(s.mem_used)} / ${fmtBytes(s.mem_total)}`, `已使用 ${Math.round(memPct)}%`, "mem", memPct),
     s.gpu
-      ? card("显卡", `${Math.round(s.gpu.util)}%`, `${s.gpu.name} · 显存 ${fmtBytes(s.gpu.mem_used)} / ${fmtBytes(s.gpu.mem_total)}`, "gpu", s.gpu.util)
-      : card("显卡", "无", "未找到 NVIDIA 显卡（占用率来自 nvidia-smi）", null, 0),
+      ? card("显卡", `${Math.round(s.gpu.util)}%`, [s.gpu.name, gpuMemText(s.gpu)].filter(Boolean).join(" · "), "gpu", s.gpu.util)
+      : card("显卡", "无", "未检测到可用显卡（支持 NVIDIA、AMD 与 Intel/Apple 核显）", null, 0),
   ].join("");
 
   const rows = Object.entries(stats.sessions)

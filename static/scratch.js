@@ -1,5 +1,5 @@
 // Scratchpad: quick markdown notes that belong to no project. Saves as you type.
-import { $, api, confirmDialog, esc, fmtTime, icon, store, toastError } from "./ui.js";
+import { $, api, confirmDialog, esc, fmtTime, icon, store, toast, toastError } from "./ui.js";
 import { markdown } from "./md.js";
 
 let notes = [];
@@ -13,7 +13,7 @@ const title = (n) => n.body.split("\n").map((l) => l.replace(/^[#>\-*\s]+/, "").
 export async function renderScratch(el) {
   if (!el.dataset.wired) {
     el.dataset.wired = "1";
-    el.innerHTML = `<div class="page-head"><div><h1>便签</h1><p>用 Markdown 随手记笔记。不隶属于任何项目；输入时自动保存。</p></div>
+    el.innerHTML = `<div class="page-head"><div><h1>便签</h1><p>用 Markdown 随手记笔记。不隶属于任何项目；输入时自动保存。支持 Markdown TODO（- [ ] 内容），保存后会自动创建任务并分派给 Claude Code 终端。</p></div>
         <button class="btn primary" data-sp="new">${icon("plus")}新建笔记</button></div>
       <div class="sp-wrap">
         <div class="card sp-list" role="listbox" aria-label="笔记"></div>
@@ -57,8 +57,11 @@ function flush(el) {
 
 async function save(el, n) {
   try {
-    await api(`/api/scratch/${n.id}`, { method: "PUT", body: { body: n.body } });
+    const res = await api(`/api/scratch/${n.id}`, { method: "PUT", body: { body: n.body } });
     $(".sp-saved", el).textContent = "已保存";
+    if (res?.tasks_created > 0) {
+      toast({ title: `已创建 ${res.tasks_created} 个任务`, body: "已自动分配到 Claude 终端", timeout: 2500 });
+    }
   } catch (e) {
     $(".sp-saved", el).textContent = "未保存";
     toastError(e);

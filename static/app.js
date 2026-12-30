@@ -222,7 +222,7 @@ const PRESETS = {
 };
 export const TERMINAL_THEMES = ["default", ...Object.keys(PRESETS)];
 
-const DEFAULT_FONT = '"JetBrains Mono", "CaskaydiaCove Nerd Font", "Cascadia Code", "Cascadia Mono", "Fira Code", "Source Code Pro", Hack, Menlo, Consolas, "Courier New", monospace';
+const DEFAULT_FONT = '"JetBrains Mono", "JetBrainsMono Nerd Font Mono", "JetBrainsMono Nerd Font", "CaskaydiaCove Nerd Font", "MesloLGS NF", "Symbols Nerd Font Mono", "Symbols Nerd Font", "Cascadia Code", "Cascadia Mono", "Fira Code", "Source Code Pro", Hack, Menlo, Consolas, "Courier New", monospace';
 
 function fontFamily() {
   const f = (S.settings.font_family || "").trim();
@@ -678,10 +678,11 @@ class Term {
         return;
       }
       if (msg.type === "restored") {
-        // the previous run's text, pushed into scrollback so the new shell paints a blank screen below it
+        // 上次运行的输出；保留在滚动区，新 Shell 提示符紧接在后面显示
         this.replaying++;
         const old = msg.data.replace(/\s+$/, "").replace(/\r?\n/g, "\r\n");
-        this.xterm.write(`\x1b[0m${old}\r\n\x1b[2m--- 已恢复 ${msg.when} ---\x1b[0m${"\r\n".repeat(this.xterm.rows)}\x1b[H`, () => this.replaying--);
+        const when = msg.when ? ` ${msg.when}` : "";
+        this.xterm.write(`\x1b[0m${old}\r\n\x1b[2m--- 已恢复${when} ---\x1b[0m\r\n`, () => this.replaying--);
       } else if (msg.type === "output") {
         if (!this.gotOutput) {
           this.gotOutput = true;
@@ -1958,12 +1959,12 @@ function toggleSidebar() {
 
 // ------------------------------------------------------------- top bar/views
 
-const VIEW_TITLES = { bookmarks: "书签", scheduler: "调度", tasks: "任务", monitor: "任务管理器", history: "命令历史", devices: "设备", remotes: "远程系统", agents: "AI 智能体", scratch: "便签本", context: "上下文", plugins: "插件" };
+const VIEW_TITLES = { bookmarks: "书签", scheduler: "调度", tasks: "任务", monitor: "任务管理器", history: "命令历史", devices: "设备", remotes: "远程系统", agents: "AI 智能体", taskboard: "任务面板", scratch: "便签本", context: "上下文", plugins: "插件" };
 
 export function switchView(view) {
   if (S.view === view) return;
   S.view = view;
-  for (const v of ["terminals", "bookmarks", "scheduler", "tasks", "monitor", "history", "devices", "remotes", "agents", "scratch", "context", "plugins"]) $(`#view-${v}`).hidden = v !== view;
+  for (const v of ["terminals", "bookmarks", "scheduler", "tasks", "monitor", "history", "devices", "remotes", "agents", "taskboard", "scratch", "context", "plugins"]) $(`#view-${v}`).hidden = v !== view;
   for (const b of $$(".sb-link[data-view]")) b.classList.toggle("active", b.dataset.view === view && view !== "terminals");
   if ($("#sb-more .sb-link.active")) $("#sb-more").open = true; // a view inside "More" keeps it open
   $("#term-actions").hidden = view !== "terminals";
@@ -2480,6 +2481,7 @@ function connectAlarms() {
       bus.dispatchEvent(new Event("trusted"));
     }
     if (msg.type === "scratch") scratchChanged();
+    if (msg.type === "taskboard") views.refreshTaskboard?.();
     if (msg.type === "update") offerUpdate(msg);
     if (msg.type === "agent_state") {
       S.serverAgentState[msg.session_id] = msg.state;

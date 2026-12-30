@@ -169,6 +169,7 @@ type Server struct {
 
 	cron *cronScheduler
 	up   websocket.Upgrader
+	auto *autoState
 }
 
 // New 创建服务器。
@@ -210,6 +211,7 @@ func New(cfgDir string, host string, port int, staticFS fs.FS, integrationDir st
 		up: websocket.Upgrader{
 			CheckOrigin: func(r *http.Request) bool { return trustedOrigin(r) },
 		},
+		auto: newAutoState(),
 	}
 	s.cron = newCronScheduler(s)
 	return s, nil
@@ -514,6 +516,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.e2eRoutes(mux)
 	s.uploadRoutes(mux)
 	s.miscRoutes(mux)
+	s.taskboardRoutes(mux)
 }
 
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {

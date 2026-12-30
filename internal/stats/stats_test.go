@@ -31,6 +31,39 @@ func TestCollectEmptySessions(t *testing.T) {
 	}
 }
 
+func TestDetectAgent(t *testing.T) {
+	cases := []struct {
+		name  string
+		argv  []string
+		key   string
+		model string
+	}{
+		{"2.1.358", []string{"/Users/u/.local/bin/claude", "--model", "opus"}, "claude", "opus"},
+		{"claude.exe", []string{`C:\bin\claude.exe`}, "claude", ""},
+		{"node", []string{"node", "/opt/node_modules/.bin/gemini", "--model=flash"}, "gemini", "flash"},
+		{"python3", []string{"python3", "/usr/local/bin/aider"}, "aider", ""},
+		{"cmux", []string{"/Applications/cmux.app/Contents/MacOS/cmux", "hooks", "claude"}, "", ""},
+		{"vim", []string{"vim", "claude"}, "", ""},
+		{"zsh", []string{"/bin/zsh"}, "", ""},
+	}
+	for _, tc := range cases {
+		got := detectAgent(tc.name, tc.argv)
+		if tc.key == "" {
+			if got != nil {
+				t.Errorf("%s %v: 不应识别为智能体，得到 %v", tc.name, tc.argv, got)
+			}
+			continue
+		}
+		if got == nil || got["key"] != tc.key {
+			t.Errorf("%s %v: 期望 %s，得到 %v", tc.name, tc.argv, tc.key, got)
+			continue
+		}
+		if got["model"] != nil && got["model"] != tc.model || tc.model != "" && got["model"] != tc.model {
+			t.Errorf("%s %v: 期望 model=%q，得到 %v", tc.name, tc.argv, tc.model, got["model"])
+		}
+	}
+}
+
 func TestCollectCurrentProcess(t *testing.T) {
 	c := NewCollector()
 	defer c.Stop()
