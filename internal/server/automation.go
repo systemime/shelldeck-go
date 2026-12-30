@@ -61,6 +61,25 @@ func (s *Server) takePendingPrompt(sid string) (pendingPrompt, bool) {
 	return p, ok
 }
 
+func (s *Server) peekPendingPrompt(sid string) bool {
+	if s.auto == nil {
+		return false
+	}
+	s.auto.mu.Lock()
+	defer s.auto.mu.Unlock()
+	_, ok := s.auto.pending[sid]
+	return ok
+}
+
+func (s *Server) dropPendingPrompt(sid string) {
+	if s.auto == nil {
+		return
+	}
+	s.auto.mu.Lock()
+	delete(s.auto.pending, sid)
+	s.auto.mu.Unlock()
+}
+
 // EnableAutomation 打开便签自动分配与自动拆分子任务；默认关闭。
 func (s *Server) EnableAutomation() {
 	if s.auto == nil {
@@ -171,7 +190,11 @@ func (s *Server) syncNoteTodos(noteID, body string) int {
 		if err != nil {
 			continue
 		}
-		_, _ = s.Store.AddNoteTodoLink(noteID, item.Key, item.Text, task.ID)
+		linkedNow, err := s.Store.AddNoteTodoLink(noteID, item.Key, item.Text, task.ID)
+		if err != nil || !linkedNow {
+			_ = s.Store.DeleteAgentTask(task.ID)
+			continue
+		}
 		byKey[item.Key] = model.NoteTodoLink{NoteID: noteID, ItemKey: item.Key, Text: item.Text, TaskID: task.ID}
 		s.addTaskNode(task.ID, "goal", "来自便签的 TODO", item.Text, "info", "", "", "")
 		created++
@@ -244,19 +267,39 @@ func sessionLabel(sess model.Session) string {
 	return sess.ID
 }
 
-// isClaudeSession 判断会话是否正在运行 Claude。
-func (s *Server) isClaudeSession(sid string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.agentKinds[sid] == "claude" {
-		return true
+// claudeProcessAlive 用进程树确认会话里确实有 Claude 在运行，避免把任务文本写进已退回的 shell。
+func (s *Server) claudeProcessAlive(sid string) bool {
+	if s.Stats == nil || s.Manager == nil || !s.Manager.Alive(sid) {
+		return false
 	}
-	for _, rep := range s.reports[sid] {
-		if rep != nil && rep.Agent == "claude" {
-			return true
+	sessions, ok := s.Stats.Collect(s.shellPIDs())["sessions"].(map[string]any)
+	if !ok {
+		return false
+	}
+	tree, _ := sessions[sid].(map[string]any)
+	ag, _ := tree["agent"].(map[string]any)
+	key, _ := ag["key"].(string)
+	return key == "claude"
+}
+
+// claudeProcessSessions 一次采集返回当前有 Claude 进程的会话集合。
+func (s *Server) claudeProcessSessions() map[string]bool {
+	out := map[string]bool{}
+	if s.Stats == nil || s.Manager == nil {
+		return out
+	}
+	sessions, ok := s.Stats.Collect(s.shellPIDs())["sessions"].(map[string]any)
+	if !ok {
+		return out
+	}
+	for sid, raw := range sessions {
+		tree, _ := raw.(map[string]any)
+		ag, _ := tree["agent"].(map[string]any)
+		if key, _ := ag["key"].(string); key == "claude" {
+			out[sid] = true
 		}
 	}
-	return false
+	return out
 }
 
 // sessionAgentState 读取会话当前 Agent 状态（优先实时报告，其次缓存状态）。
@@ -290,11 +333,12 @@ func (s *Server) selectClaudeTarget() *model.Session {
 	if err != nil {
 		return nil
 	}
+	alive := s.claudeProcessSessions()
 	bestScore := 0
 	var best *model.Session
 	for i := range sessions {
 		sess := sessions[i]
-		if !s.Manager.Alive(sess.ID) || !s.isClaudeSession(sess.ID) {
+		if !s.Manager.Alive(sess.ID) || !alive[sess.ID] {
 			continue
 		}
 		if active, _ := s.Store.ActiveAgentTask(sess.ID); active != nil {
@@ -347,9 +391,9 @@ func (s *Server) taskPromptText(taskID, prompt string) string {
 	return "[shelldeck-task:" + taskID + "] " + prompt
 }
 
-// sendTaskPrompt 向已有终端写入带任务标记的提示词并回车；Claude 刚启动时可能吞掉第一次回车，按状态重试。
+// sendTaskPrompt 向已有终端写入带任务标记的提示词并回车；写入前后都确认 Claude 进程仍在，避免落入 shell。
 func (s *Server) sendTaskPrompt(sid, taskID, prompt string) {
-	if s.Manager == nil || s.Manager.Get(sid) == nil {
+	if s.Manager == nil || s.Manager.Get(sid) == nil || !s.claudeProcessAlive(sid) {
 		return
 	}
 	if err := s.Manager.Write(sid, []byte(s.taskPromptText(taskID, prompt))); err != nil {
@@ -358,6 +402,9 @@ func (s *Server) sendTaskPrompt(sid, taskID, prompt string) {
 	for i := 0; i < 4; i++ {
 		time.Sleep(500 * time.Millisecond)
 		if s.sessionAgentState(sid) == agentstate.StateWorking {
+			return
+		}
+		if !s.claudeProcessAlive(sid) {
 			return
 		}
 		_ = s.Manager.Write(sid, []byte("\r"))
@@ -398,10 +445,28 @@ func (s *Server) spawnClaudeWindow(projectID, taskID, prompt string) (string, er
 	go func() {
 		time.Sleep(900 * time.Millisecond)
 		_ = s.Manager.Write(sid, []byte(cmd+"\r"))
-		// 正常由 Claude SessionStart 钩子触发投递；钩子缺失时兜底
-		time.Sleep(8 * time.Second)
-		if p, ok := s.takePendingPrompt(sid); ok {
-			s.sendTaskPrompt(sid, p.taskID, p.prompt)
+		// 正常由 Claude SessionStart 钩子触发投递；只有确认 Claude 进程已在且钩子报告 idle/done 才兜底
+		for i := 0; i < 20; i++ {
+			time.Sleep(2 * time.Second)
+			if s.Manager.Get(sid) == nil || !s.Manager.Alive(sid) {
+				s.dropPendingPrompt(sid)
+				return
+			}
+			if !s.peekPendingPrompt(sid) {
+				return
+			}
+			if s.claudeProcessAlive(sid) {
+				if st := s.sessionAgentState(sid); st == agentstate.StateIdle || st == agentstate.StateDone {
+					if p, ok := s.takePendingPrompt(sid); ok {
+						s.sendTaskPrompt(sid, p.taskID, p.prompt)
+					}
+					return
+				}
+			} else if i >= 7 {
+				// 16 秒仍无 Claude 进程，判定启动失败；保留 pending 供之后 SessionStart 兜底也无意义
+				s.dropPendingPrompt(sid)
+				return
+			}
 		}
 	}()
 	return sid, nil

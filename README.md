@@ -37,7 +37,7 @@
 
 - 终端默认使用 **xterm.js WebGL 渲染器（GPU 加速）**；WebGL 加载失败或上下文丢失时自动回退 DOM 渲染器，触屏设备保持 DOM。
 - 设置中提供「硬件加速（WebGL 终端渲染）」开关（`hw_accel=on|off`）。
-- 任务管理器（`Ctrl+Alt+M`）显示 CPU、内存、**GPU** 使用率（NVIDIA / AMD / Intel·Apple 核显，含共享显存）、监听端口与各终端进程树；支持结束进程。
+- 任务管理器（`Ctrl+Alt+M`）显示 CPU、内存、**GPU** 使用率（NVIDIA、AMD，以及 macOS 的 Intel/Apple 核显与共享显存）、监听端口与各终端进程树；支持结束进程。
 
 ### 等宽字体
 

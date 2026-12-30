@@ -150,7 +150,7 @@ export function renderMonitor(el) {
     card("内存", `${fmtBytes(s.mem_used)} / ${fmtBytes(s.mem_total)}`, `已使用 ${Math.round(memPct)}%`, "mem", memPct),
     s.gpu
       ? card("显卡", `${Math.round(s.gpu.util)}%`, [s.gpu.name, gpuMemText(s.gpu)].filter(Boolean).join(" · "), "gpu", s.gpu.util)
-      : card("显卡", "无", "未检测到可用显卡（支持 NVIDIA、AMD 与 Intel/Apple 核显）", null, 0),
+      : card("显卡", "无", "未检测到可用显卡（支持 NVIDIA、AMD，以及 macOS 的 Intel/Apple 核显）", null, 0),
   ].join("");
 
   const rows = Object.entries(stats.sessions)

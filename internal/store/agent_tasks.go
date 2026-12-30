@@ -149,10 +149,74 @@ func (s *Store) ListAgentTasks(limit int) ([]model.AgentTask, error) {
 	return out, rows.Err()
 }
 
-// DeleteAgentTask 删除任务，时间线节点随之级联删除。
+// LatestAgentTask 返回会话最近更新的任务（任意状态）；不存在返回 nil,nil。
+func (s *Store) LatestAgentTask(sessionID string) (*model.AgentTask, error) {
+	row := s.db.QueryRow(agentTaskSelect+` WHERE t.session_id = ? ORDER BY t.updated_at DESC LIMIT 1`, sessionID)
+	t, err := scanAgentTask(row)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+// AgentTaskChildCounts 返回 parent_task_id -> 子任务数量。
+func (s *Store) AgentTaskChildCounts() (map[string]int, error) {
+	rows, err := s.db.Query(`SELECT parent_task_id, COUNT(*) FROM agent_tasks WHERE parent_task_id IS NOT NULL AND parent_task_id != '' GROUP BY parent_task_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var pid string
+		var n int
+		if err := rows.Scan(&pid, &n); err != nil {
+			return nil, err
+		}
+		out[pid] = n
+	}
+	return out, rows.Err()
+}
+
+// DeleteAgentTask 删除任务及其全部子任务、便签关联；时间线节点随外键级联删除。
 func (s *Store) DeleteAgentTask(id string) error {
-	_, err := s.db.Exec(`DELETE FROM agent_tasks WHERE id = ?`, id)
-	return err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.Query(`WITH RECURSIVE sub(id) AS (
+		SELECT id FROM agent_tasks WHERE id = ?
+		UNION ALL
+		SELECT t.id FROM agent_tasks t JOIN sub ON t.parent_task_id = sub.id
+	) SELECT id FROM sub`, id)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var tid string
+		if err := rows.Scan(&tid); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, tid)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, tid := range ids {
+		if _, err := tx.Exec(`DELETE FROM note_todo_links WHERE task_id = ?`, tid); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM agent_tasks WHERE id = ?`, tid); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func scanTaskTimelineNode(sc rowScanner) (model.TaskTimelineNode, error) {

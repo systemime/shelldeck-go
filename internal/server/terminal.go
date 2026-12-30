@@ -362,6 +362,7 @@ func (s *Server) onExit(sess *pty.Session, gen uint64) {
 	delete(s.reportTokens, sid)
 	delete(s.agentStatus, sid)
 	delete(s.agentKinds, sid)
+	s.dropPendingPrompt(sid)
 	delete(s.statusSince, sid)
 	delete(s.reports, sid)
 	conns := make([]*wsConn, 0, len(s.sockets[sid]))

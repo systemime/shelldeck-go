@@ -224,6 +224,8 @@ func (s *Server) ingestTaskEvent(sid, agent string, ev map[string]any, report *a
 	if ev == nil {
 		return
 	}
+	s.taskMu.Lock()
+	defer s.taskMu.Unlock()
 	hook := strings.TrimSpace(str(ev, "hook_event_name"))
 	if hook == "" {
 		return
@@ -365,6 +367,9 @@ func (s *Server) ingestTaskEvent(sid, agent string, ev map[string]any, report *a
 		active = nil
 	}
 	if active == nil {
+		if last, err := s.Store.LatestAgentTask(sid); err == nil && last != nil && last.Status == "done" {
+			return
+		}
 		prompt := strings.TrimSpace(str(ev, "prompt"))
 		title := "Claude 会话任务"
 		goal := ""

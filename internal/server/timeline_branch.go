@@ -48,14 +48,6 @@ func (s *Server) handleTimelineBranch(kind string) http.HandlerFunc {
 	}
 }
 
-func truncateRunes(s string, n int) string {
-	r := []rune(s)
-	if len(r) > n {
-		r = r[:n]
-	}
-	return string(r)
-}
-
 func branchTitle(title, kind string) string {
 	suffix := "（分叉）"
 	if kind == "rollback" {

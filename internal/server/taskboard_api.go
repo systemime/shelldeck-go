@@ -36,6 +36,7 @@ func (s *Server) enrichTasks(tasks []model.AgentTask) []taskboardItem {
 	for _, p := range projects {
 		projByID[p.ID] = p
 	}
+	childCounts, _ := s.Store.AgentTaskChildCounts()
 	out := make([]taskboardItem, 0, len(tasks))
 	for _, t := range tasks {
 		name, nick, projName := t.SessionID, "", ""
@@ -63,14 +64,13 @@ func (s *Server) enrichTasks(tasks []model.AgentTask) []taskboardItem {
 		if s.Manager != nil && s.Manager.Get(t.SessionID) != nil && s.Manager.Alive(t.SessionID) {
 			alive = true
 		}
-		children, _ := s.Store.ListChildAgentTasks(t.ID)
 		out = append(out, taskboardItem{
 			AgentTask:   t,
 			SessionName: name,
 			SessionNick: nick,
 			ProjectName: projName,
 			Alive:       alive,
-			ChildCount:  len(children),
+			ChildCount:  childCounts[t.ID],
 		})
 	}
 	return out
@@ -229,5 +229,6 @@ func (s *Server) handleDeleteTaskboard(w http.ResponseWriter, r *http.Request) {
 		fail(w, "internal_error", http.StatusInternalServerError)
 		return
 	}
+	s.broadcast(map[string]any{"type": "taskboard", "task_id": id})
 	ok(w, map[string]any{"ok": true})
 }

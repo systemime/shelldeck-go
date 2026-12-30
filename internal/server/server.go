@@ -144,6 +144,7 @@ type Server struct {
 	OnShutdown  func()
 
 	mu           sync.Mutex
+	taskMu       sync.Mutex // 串行处理同进程收到的 Agent 钩子任务事件
 	sockets      map[string]map[*wsConn]bool
 	socketOwner  map[*wsConn]string
 	alarmSockets map[*wsConn]string
