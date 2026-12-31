@@ -434,7 +434,7 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 	}
-	ok(w, map[string]any{"agents": agents, "running": running, "outside": []any{}, "devin_sessions": []any{}})
+	ok(w, map[string]any{"agents": agents, "running": running, "outside": s.observedExternalAgents(), "devin_sessions": []any{}})
 }
 
 // ---------------------------------------------------------------- 交接

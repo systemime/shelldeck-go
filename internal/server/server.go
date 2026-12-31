@@ -143,19 +143,21 @@ type Server struct {
 	Ctx         *ctxstore.Store
 	OnShutdown  func()
 
-	mu           sync.Mutex
-	taskMu       sync.Mutex // 串行处理同进程收到的 Agent 钩子任务事件
-	sockets      map[string]map[*wsConn]bool
-	socketOwner  map[*wsConn]string
-	alarmSockets map[*wsConn]string
-	active       string
-	clipboard    string
-	atPrompt     map[string]bool
-	outAt        map[string]time.Time
-	reportTokens map[string]string
-	agentStatus  map[string]map[string]any
-	sessGen      map[string]uint64
-	shutting     bool
+	mu               sync.Mutex
+	taskMu           sync.Mutex // 串行处理同进程收到的 Agent 钩子任务事件
+	extMu            sync.Mutex // 保护外部 Claude 观察集合
+	externalObserved map[int]bool
+	sockets          map[string]map[*wsConn]bool
+	socketOwner      map[*wsConn]string
+	alarmSockets     map[*wsConn]string
+	active           string
+	clipboard        string
+	atPrompt         map[string]bool
+	outAt            map[string]time.Time
+	reportTokens     map[string]string
+	agentStatus      map[string]map[string]any
+	sessGen          map[string]uint64
+	shutting         bool
 	// Agent 生命周期报告与状态变化通知
 	reports      map[string]map[string]*agentstate.Report
 	agentKinds   map[string]string
@@ -518,6 +520,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.uploadRoutes(mux)
 	s.miscRoutes(mux)
 	s.taskboardRoutes(mux)
+	s.externalAgentRoutes(mux)
 }
 
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {

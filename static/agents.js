@@ -11,6 +11,8 @@ const TEAM_PROMPT = `你是本项目多名 AI 编程 Agent 中的一员，每个
 分工协作，开始前说明你负责什么，避免同时编辑相同文件，并在完成交接时使用 sd done。`;
 
 let data = null;
+let extScan = null; // 外部 Claude 扫描结果；跨 5 秒刷新保留
+let extScanning = false;
 // one thing at a time: what runs, who handed what to whom, starting an agent, one-time setup
 const TABS = [["running", "运行中"], ["handoffs", "交接"], ["launch", "启动"], ["setup", "配置"]];
 let tab = store.get("agentsTab", "running");
@@ -101,7 +103,7 @@ export async function renderAgents(el) {
     running: () => `<div class="card mon-table"><table>
         <thead><tr><th>名称</th><th>Agent</th><th>状态</th><th>模型</th><th>项目</th><th>终端</th><th></th></tr></thead>
         <tbody>${running}</tbody></table></div>
-      ${resumeSection()}${outsideSection()}`,
+      ${resumeSection()}${externalScanSection()}${outsideSection()}`,
     handoffs: () => handoffSection() || `<div class="card ag-empty"><b>还没有交接</b>
         <p class="faint">Agent 之间通过 <code>sd spawn</code> 和 <code>sd handoff</code> 交接工作。你也可以：在「运行中」页，选择「操作」，再选「交接任务」。</p></div>`,
     launch: () => `<div class="ag-head"><h2>启动 Agent</h2>
@@ -209,14 +211,47 @@ function outsideSection() {
   if (!data.outside?.length) return "";
   const rows = data.outside
     .map((a) => `<tr>
-      <td><span class="ai-chip">${icon("sparkle")}<b>AI</b>${esc(a.label)}</span></td>
+      <td><span class="ai-chip">${icon("sparkle")}<b>AI</b>${esc(a.label)}</span> <span class="badge scope">观察中</span></td>
       <td class="mono">${esc(a.model || "") || '<span class="faint">默认</span>'}</td>
       <td class="mono">${esc(a.cwd || "")}</td>
-      <td class="faint">${esc(a.host || "")} <span class="mono">pid ${a.pid}</span></td>
+      <td class="faint">${esc(a.host || "")} <span class="mono">pid ${a.pid}</span>${a.background ? " · 后台" : ""}</td>
+      <td class="nowrap">
+        <button class="btn sm" data-ext-unobserve="${a.pid}">停止观察</button>
+        <button class="btn sm primary" data-ext-attach="${a.pid}">接入</button>
+      </td>
     </tr>`)
     .join("");
-  return `<div class="ag-head"><h2>在 shelldeck 之外运行</h2></div>
-    <div class="card mon-table"><table><thead><tr><th>Agent</th><th>模型</th><th>文件夹</th><th>启动来源</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  return `<div class="ag-head"><h2>正在观察的外部 Claude</h2><span class="faint">只读观察，不会修改或占用原终端。</span></div>
+    <div class="card mon-table"><table><thead><tr><th>Agent</th><th>模型</th><th>文件夹</th><th>启动来源</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+/** 扫描本机所有在 shelldeck 之外运行的 Claude Code 进程。 */
+function externalScanSection() {
+  const rows = (extScan || [])
+    .map(
+      (a) => `<tr>
+      <td><span class="ai-chip">${icon("sparkle")}<b>AI</b>${esc(a.label)}</span>${a.observed ? ' <span class="badge scope">观察中</span>' : ""}</td>
+      <td class="mono">${esc(a.model || "") || '<span class="faint">默认</span>'}</td>
+      <td class="mono">${esc(a.cwd || "")}</td>
+      <td class="faint">${esc(a.host || "")} <span class="mono">pid ${a.pid}</span>${a.background ? " · 后台" : ""}<br>${a.session_id ? `<span class="mono">${esc(a.session_id)}</span>` : ""}</td>
+      <td>${a.summary ? esc(a.summary) : `<span class="faint">${a.last_activity_at ? `${ago(a.last_activity_at)}前` : "无会话记录"}</span>`}</td>
+      <td class="nowrap">
+        ${a.observed ? `<button class="btn sm" data-ext-unobserve="${a.pid}">停止观察</button>` : `<button class="btn sm" data-ext-observe="${a.pid}">观察</button>`}
+        <button class="btn sm primary" data-ext-attach="${a.pid}">接入</button>
+      </td>
+    </tr>`,
+    )
+    .join("");
+  return `<div class="ag-head"><h2>外部 Claude Code</h2>
+      <span class="faint">扫描本机所有在 shelldeck 之外运行或后台的 Claude Code；可只读观察，或在新终端中以分叉会话接入（不杀原进程）。</span>
+      <button class="btn sm" data-ext-scan ${extScanning ? "disabled" : ""}>${icon("refresh")}${extScanning ? "扫描中…" : "扫描外部 Claude"}</button></div>
+    ${
+      extScan === null
+        ? ""
+        : `<div class="card mon-table"><table>
+      <thead><tr><th>Agent</th><th>模型</th><th>文件夹</th><th>进程 / 会话</th><th>最近活动</th><th></th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="6" class="faint empty-row">未发现外部 Claude Code 进程。</td></tr>`}</tbody></table></div>`
+    }`;
 }
 
 const SESSION_ID = /^[\w.-]+$/;
@@ -326,6 +361,55 @@ async function onCommand(e, el) {
 
 async function onClick(e, el) {
   if (e.target.closest("select")) return; // the command menu, not "open terminal"
+  if (e.target.closest("[data-ext-scan]")) {
+    if (extScanning) return;
+    extScanning = true;
+    renderAgents(el);
+    try {
+      const r = await api("/api/agents/external/scan", { method: "POST" });
+      extScan = r.agents || [];
+    } catch (err) {
+      toastError(err);
+    } finally {
+      extScanning = false;
+      renderAgents(el);
+    }
+    return;
+  }
+  const extObserve = e.target.closest("[data-ext-observe]")?.dataset.extObserve;
+  if (extObserve) {
+    try {
+      await api("/api/agents/external/observe", { method: "POST", body: { pid: +extObserve } });
+      if (extScan) for (const a of extScan) if (a.pid === +extObserve) a.observed = true;
+      toast({ title: "已加入观察", body: `pid ${extObserve}` });
+      return renderAgents(el);
+    } catch (err) {
+      return toastError(err);
+    }
+  }
+  const extUnobserve = e.target.closest("[data-ext-unobserve]")?.dataset.extUnobserve;
+  if (extUnobserve) {
+    try {
+      await api(`/api/agents/external/observe/${extUnobserve}`, { method: "DELETE" });
+      if (extScan) for (const a of extScan) if (a.pid === +extUnobserve) a.observed = false;
+      return renderAgents(el);
+    } catch (err) {
+      return toastError(err);
+    }
+  }
+  const extAttach = e.target.closest("[data-ext-attach]")?.dataset.extAttach;
+  if (extAttach) {
+    try {
+      const r = await api("/api/agents/external/attach", { method: "POST", body: { pid: +extAttach } });
+      await refreshProjects();
+      const term = await showSession(r.session.id);
+      term?.focus();
+      toast({ title: "已接入 shelldeck 终端", body: r.forked ? "已用分叉会话继续原 Claude 会话" : "已在新终端启动 Claude" });
+    } catch (err) {
+      toastError(err);
+    }
+    return;
+  }
   const picked = e.target.closest("[data-tab]")?.dataset.tab;
   if (picked) {
     store.set("agentsTab", (tab = picked));
